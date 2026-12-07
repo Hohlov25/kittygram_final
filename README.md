@@ -1,26 +1,77 @@
-#  Как работать с репозиторием финального задания
+# Kittygram
 
-## Что нужно сделать
+Kittygram запускается в Docker Compose. Nginx раздаёт React, статику Django и загруженные фотографии, а запросы к API и админке передаёт Django. PostgreSQL хранит данные в отдельном томе.
 
-Настроить запуск проекта Kittygram в контейнерах и CI/CD с помощью GitHub Actions
+## Локальный запуск
 
-## Как проверить работу с помощью автотестов
+Нужны Docker и Docker Compose v2.
 
-В корне репозитория создайте файл tests.yml со следующим содержимым:
-```yaml
-repo_owner: ваш_логин_на_гитхабе
-kittygram_domain: полная ссылка (https://доменное_имя) на ваш проект Kittygram
-taski_domain: полная ссылка (https://доменное_имя) на ваш проект Taski
-dockerhub_username: ваш_логин_на_докерхабе
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose ps -a
 ```
 
-Скопируйте содержимое файла `.github/workflows/main.yml` в файл `kittygram_workflow.yml` в корневой директории проекта.
+Откройте [Kittygram](http://localhost:9000) или [админку Django](http://localhost:9000/admin/). Контейнер `frontend` завершится с кодом 0 после копирования сборки. Бэкенд сам применяет миграции и собирает статику при запуске.
 
-Для локального запуска тестов создайте виртуальное окружение, установите в него зависимости из backend/requirements.txt и запустите в корневой директории проекта `pytest`.
+Создать администратора можно в работающем контейнере бэкенда.
 
-## Чек-лист для проверки перед отправкой задания
+```bash
+docker compose exec backend python manage.py createsuperuser
+```
 
-- Проект Taski доступен по доменному имени, указанному в `tests.yml`.
-- Проект Kittygram доступен по доменному имени, указанному в `tests.yml`.
-- Пуш в ветку main запускает тестирование и деплой Kittygram, а после успешного деплоя вам приходит сообщение в телеграм.
-- В корне проекта есть файл `kittygram_workflow.yml`.
+## GitHub Actions
+
+При пуше в `main` GitHub Actions запускает Ruff, тесты Django с PostgreSQL и тесты React. После успешных проверок workflow публикует образы `kittygram_backend`, `kittygram_frontend` и `kittygram_gateway` с тегом `latest` и отправляет сообщение в Telegram. После изменения workflow обновите его копию.
+
+```bash
+cp .github/workflows/main.yml kittygram_workflow.yml
+```
+
+Секреты добавляются в настройках форка в разделе **Settings → Secrets and variables → Actions**.
+
+| Секрет | Значение |
+| --- | --- |
+| `DOCKERHUB_USERNAME` | Логин на Docker Hub |
+| `DOCKERHUB_TOKEN` | Токен Docker Hub с правом записи в три репозитория образов |
+| `TELEGRAM_BOT_TOKEN` | Токен бота от BotFather |
+| `TELEGRAM_CHAT_ID` | ID чата, в котором бот может отправлять сообщения |
+
+Для личного чата сначала отправьте боту `/start`. Для проверки учебными тестами репозитории образов на Docker Hub должны быть публичными.
+
+## Запуск опубликованных образов на сервере
+
+Поместите `docker-compose.production.yml` и `.env` в отдельную папку Kittygram. Возьмите за основу `.env.example`. Укажите домен Kittygram в `DJANGO_ALLOWED_HOSTS`, замените `POSTGRES_PASSWORD` и `DJANGO_SECRET_KEY` на уникальные значения, добавьте `DOCKERHUB_USERNAME` с тем же логином, что в настройках GitHub Actions. Если порт 9000 занят, задайте свободный порт через `KITTYGRAM_PORT`.
+
+```bash
+docker compose -f docker-compose.production.yml pull
+docker compose -f docker-compose.production.yml up -d
+```
+
+Добавьте на сервере отдельный виртуальный хост Nginx для домена Kittygram рядом с существующим виртуальным хостом Taski. Вставьте этот фрагмент в HTTPS-блок Kittygram с действующим TLS-сертификатом.
+
+```nginx
+client_max_body_size 20m;
+
+location / {
+    proxy_pass http://127.0.0.1:9000;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Если меняли `KITTYGRAM_PORT`, используйте тот же порт в `proxy_pass`. Проверьте конфигурацию командой `sudo nginx -t` и примените её через `sudo systemctl reload nginx`.
+
+## Проверка задания
+
+После развёртывания создайте в корне `tests.yml` по этому шаблону и подставьте реальные домены и логин Docker Hub.
+
+```yaml
+repo_owner: Hohlov25
+kittygram_domain: https://kittygram.example.com
+taski_domain: https://taski.example.com
+dockerhub_username: your-dockerhub-login
+```
+
+Установите зависимости из `backend/requirements.txt` в виртуальное окружение и запустите `python -m pytest` из корня проекта.

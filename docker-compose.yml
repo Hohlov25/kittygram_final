@@ -1,27 +1,56 @@
-version: '3'
-
-volumes:
-  pg_data:
-  static:
-
 services:
   db:
     image: postgres:13
+    env_file: .env
     volumes:
       - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   backend:
+    image: kittygram_backend
     build: ./backend/
     env_file: .env
+    environment:
+      DJANGO_STATIC_ROOT: /static/static
+    volumes:
+      - static:/static
+      - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   frontend:
-    env_file: .env
+    image: kittygram_frontend
     build: ./frontend/
     command: cp -r /app/build/. /static/
     volumes:
       - static:/static
+
   gateway:
+    image: kittygram_gateway
     build: ./nginx/
-    env_file: .env
     ports:
-      - 9000:80
+      - "127.0.0.1:${KITTYGRAM_PORT:-9000}:80"
     volumes:
-      - static:/static
+      - static:/static:ro
+      - media:/media:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+      frontend:
+        condition: service_completed_successfully
+
+volumes:
+  pg_data:
+  static:
+  media:

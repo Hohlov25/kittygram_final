@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:13
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    image: "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/kittygram_backend:latest"
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DJANGO_STATIC_ROOT: /static/static
+    volumes:
+      - static:/static
+      - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  frontend:
+    image: "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/kittygram_frontend:latest"
+    command: cp -r /app/build/. /static/
+    volumes:
+      - static:/static
+
+  gateway:
+    image: "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/kittygram_gateway:latest"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KITTYGRAM_PORT:-9000}:80"
+    volumes:
+      - static:/static:ro
+      - media:/media:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+      frontend:
+        condition: service_completed_successfully
+
+volumes:
+  pg_data:
+  static:
+  media:
