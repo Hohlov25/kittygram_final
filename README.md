@@ -22,7 +22,7 @@ docker compose exec backend python manage.py createsuperuser
 
 ## GitHub Actions
 
-При пуше в `main` GitHub Actions запускает Ruff, тесты Django с PostgreSQL и тесты React. После успешных проверок workflow публикует образы `kittygram_backend`, `kittygram_frontend` и `kittygram_gateway` с тегом `latest` и отправляет сообщение в Telegram. После изменения workflow обновите его копию.
+При пуше в `main` GitHub Actions запускает Ruff, тесты Django с PostgreSQL и тесты React. Затем workflow собирает и запускает контейнеры, проверяет через Nginx страницу Kittygram, API, админку, статику и медиа. После успешных проверок он публикует проверенные образы `kittygram_backend`, `kittygram_frontend` и `kittygram_gateway` с тегом `latest`. Если задан сервер, workflow обновляет на нём Kittygram и проверяет её HTTPS-адрес перед уведомлением в Telegram. Когда сервер ещё не настроен, уведомление приходит после публикации образов. После изменения workflow обновите его копию.
 
 ```bash
 cp .github/workflows/main.yml kittygram_workflow.yml
@@ -37,11 +37,11 @@ cp .github/workflows/main.yml kittygram_workflow.yml
 | `TELEGRAM_BOT_TOKEN` | Токен бота от BotFather |
 | `TELEGRAM_CHAT_ID` | ID чата, в котором бот может отправлять сообщения |
 
-Для личного чата сначала отправьте боту `/start`. Для проверки учебными тестами репозитории образов на Docker Hub должны быть публичными.
+Для личного чата сначала отправьте боту `/start`. Для проверки учебными тестами репозитории образов на Docker Hub должны быть публичными. После настройки секретов можно запустить workflow через **Actions → Kittygram CI/CD → Run workflow** для ветки `main`.
 
 ## Запуск опубликованных образов на сервере
 
-Поместите `docker-compose.production.yml` и `.env` в отдельную папку Kittygram. Возьмите за основу `.env.example`. Укажите домен Kittygram в `DJANGO_ALLOWED_HOSTS`, замените `POSTGRES_PASSWORD` и `DJANGO_SECRET_KEY` на уникальные значения, добавьте `DOCKERHUB_USERNAME` с тем же логином, что в настройках GitHub Actions. Если порт 9000 занят, задайте свободный порт через `KITTYGRAM_PORT`.
+Поместите `docker-compose.production.yml` и `.env` в папку `~/kittygram` на сервере Taski. Возьмите за основу `.env.example`. Укажите домен Kittygram в `DJANGO_ALLOWED_HOSTS`, замените `POSTGRES_PASSWORD` и `DJANGO_SECRET_KEY` на уникальные значения, добавьте `DOCKERHUB_USERNAME` с тем же логином, что в настройках GitHub Actions. Если порт 9000 занят, задайте свободный порт через `KITTYGRAM_PORT`.
 
 ```bash
 docker compose -f docker-compose.production.yml pull
@@ -62,6 +62,18 @@ location / {
 ```
 
 Если меняли `KITTYGRAM_PORT`, используйте тот же порт в `proxy_pass`. Проверьте конфигурацию командой `sudo nginx -t` и примените её через `sudo systemctl reload nginx`.
+
+### Автоматическое обновление сервера
+
+После подготовки `~/kittygram/.env` и HTTPS-хоста добавьте переменные в разделе GitHub **Settings → Secrets and variables → Actions → Variables**.
+
+| Переменная | Значение |
+| --- | --- |
+| `KITTYGRAM_DEPLOY_HOST` | DNS-имя или IP-адрес SSH-сервера |
+| `KITTYGRAM_DEPLOY_USER` | Пользователь SSH с доступом к Docker и папке `~/kittygram` |
+| `KITTYGRAM_URL` | Публичный HTTPS-адрес Kittygram |
+
+Во вкладке **Secrets** добавьте `KITTYGRAM_SSH_KEY` с приватным ключом для этого пользователя и `KITTYGRAM_SSH_KNOWN_HOSTS` с проверенной записью сервера из `known_hosts`. Workflow обновляет файл Compose и контейнеры в `~/kittygram`.
 
 ## Проверка задания
 
